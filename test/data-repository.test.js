@@ -33,6 +33,17 @@ describe('DataRepository Error Handling', () => {
     jest.clearAllMocks()
   })
 
+  describe('checkHealth', () => {
+    test('should run SELECT 1 and return true', async () => {
+      mockDb.one.mockResolvedValueOnce({ ok: 1 })
+
+      const ok = await repository.checkHealth()
+
+      expect(ok).toBe(true)
+      expect(mockDb.one).toHaveBeenCalledWith('SELECT 1 AS ok')
+    })
+  })
+
   describe('getGeometryColumnName', () => {
     test('should return geometry column info successfully', async () => {
       const expectedResult = {

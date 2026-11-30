@@ -34,6 +34,11 @@ class DataRepository {
     this.geomColumnCache = new Map()
   }
 
+  async checkHealth () {
+    await this.db.one('SELECT 1 AS ok')
+    return true
+  }
+
   async getGeometryColumnName (schema, table) {
     const cacheKey = `${schema}.${table}`
     const cached = this.geomColumnCache.get(cacheKey)
