@@ -52,37 +52,87 @@ describe('Model Error Handling', () => {
       expect(error.statusCode).toBe(400)
     })
 
-    test('should handle missing geometry column gracefully', async () => {
-      const req = { params: { id: 'schema.table' } }
-      db.data.getGeometryColumnName.mockResolvedValue(null)
-
-      await model.getData(req, mockCallback)
-
-      expect(mockCallback).toHaveBeenCalledWith(null, {
+    test('should serve non-spatial tables with null geometry', (done) => {
+      const req = {
+        path: '/pg/rest/services/public.permit_docs/FeatureServer/0/query',
+        params: { id: 'public.permit_docs', layer: '0' },
+        query: { where: '1=1' }
+      }
+      const mockGeojson = {
         type: 'FeatureCollection',
-        features: [],
-        metadata: {
-          title: 'schema',
-          name: 'schema.table',
-          description: 'This table does not contain spatial data.',
-          geometryType: null
+        features: [
+          {
+            type: 'Feature',
+            id: 1,
+            geometry: null,
+            properties: { gid: 1, doc_name: 'Permit A' }
+          }
+        ]
+      }
+      db.data.getGeometryColumnName.mockResolvedValue(null)
+      db.data.createGeoJson.mockResolvedValue(mockGeojson)
+
+      const callback = (error, result) => {
+        try {
+          expect(error).toBeNull()
+          expect(db.data.getExtent).not.toHaveBeenCalled()
+          expect(db.data.createGeoJson).toHaveBeenCalledWith(
+            'gid',
+            null,
+            null,
+            'public.permit_docs',
+            2001,
+            0,
+            expect.objectContaining({ returnGeometry: false })
+          )
+          expect(result).toEqual(expect.objectContaining({
+            type: 'FeatureCollection',
+            features: mockGeojson.features
+          }))
+          expect(result.metadata.geometryType).toBeUndefined()
+          done()
+        } catch (e) {
+          done(e)
         }
-      })
+      }
+
+      model.getData(req, callback)
     })
 
-    test('should handle incomplete geometry column metadata', async () => {
+    test('should treat incomplete geometry column metadata as non-spatial table', (done) => {
       const req = { params: { id: 'schema.table' } }
       db.data.getGeometryColumnName.mockResolvedValue({
         f_geometry_column: 'geom',
         srid: null // missing srid
       })
-
-      await model.getData(req, mockCallback)
-
-      expect(mockCallback).toHaveBeenCalledWith(null, expect.objectContaining({
+      db.data.createGeoJson.mockResolvedValue({
         type: 'FeatureCollection',
         features: []
-      }))
+      })
+
+      const callback = (error, result) => {
+        try {
+          expect(error).toBeNull()
+          expect(db.data.createGeoJson).toHaveBeenCalledWith(
+            'gid',
+            null,
+            null,
+            'schema.table',
+            1,
+            0,
+            expect.objectContaining({ returnGeometry: false })
+          )
+          expect(result).toEqual(expect.objectContaining({
+            type: 'FeatureCollection',
+            features: []
+          }))
+          done()
+        } catch (e) {
+          done(e)
+        }
+      }
+
+      model.getData(req, callback)
     })
   })
 

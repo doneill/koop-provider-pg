@@ -146,6 +146,13 @@ describe('queryBuilder', () => {
       expect(opts.filtersApplied.where).toBe(true)
       expect(opts.filtersApplied.geometry).toBe(true)
     })
+
+    test('rejects spatial geometry filter on non-spatial tables', () => {
+      expect(() => buildQueryOptions(
+        { geometry: '-75.2,39.9,-75.1,40.0' },
+        { idColumn: 'objectid', geomColumn: null, tableSrid: null, maxLimit: 2000 }
+      )).toThrow(ValidationError)
+    })
   })
 
   describe('parseOutFields', () => {

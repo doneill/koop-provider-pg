@@ -1,6 +1,6 @@
 const { table: sql } = require('../sql')
 const { createLogger } = require('../../utils/logger')
-const { DatabaseError, ValidationError } = require('../../utils/errors')
+const { DatabaseError, ValidationError, DataNotFoundError } = require('../../utils/errors')
 const { quoteIdentifier } = require('../../utils/queryBuilder')
 
 const log = createLogger('DataRepository')
@@ -108,7 +108,13 @@ class DataRepository {
       const result = await this.db.one(query, params)
       return result.count
     } catch (error) {
-      if (error instanceof ValidationError) throw error
+      if (error instanceof ValidationError || error instanceof DataNotFoundError) throw error
+      if (error && error.code === '42P01') {
+        throw new DataNotFoundError(`Table not found: ${tableRef}`, {
+          table: tableRef,
+          pgCode: error.code
+        })
+      }
       if (error && CLIENT_SQLSTATE_CODES.has(error.code)) {
         throw new ValidationError(`Invalid query: ${error.message}`, {
           table: tableRef,
@@ -226,7 +232,13 @@ class DataRepository {
       const result = await this.db.oneOrNone(query, queryParams)
       return Boolean(result)
     } catch (error) {
-      if (error instanceof ValidationError) throw error
+      if (error instanceof ValidationError || error instanceof DataNotFoundError) throw error
+      if (error && error.code === '42P01') {
+        throw new DataNotFoundError(`Table not found: ${tableRef}`, {
+          table: tableRef,
+          pgCode: error.code
+        })
+      }
       if (error && CLIENT_SQLSTATE_CODES.has(error.code)) {
         throw new ValidationError(`Invalid query: ${error.message}`, {
           table: tableRef,
@@ -257,7 +269,8 @@ class DataRepository {
         abortOnExceedLimit = false
       } = queryOptions
       const quotedId = quoteIdentifier(id, 'id')
-      const quotedGeom = quoteIdentifier(geom, 'geometry column')
+      const hasGeom = Boolean(geom)
+      const quotedGeom = hasGeom ? quoteIdentifier(geom, 'geometry column') : null
       const quotedTable = formatTableName(values)
       const effectiveOrderBy = orderBySql === undefined
         ? `t.${quotedId} ASC`
@@ -266,7 +279,7 @@ class DataRepository {
 
       // GeoJSON (RFC 7946) and Koop expect WGS84 (EPSG:4326) coordinates
       let geomExpr = 'NULL::jsonb'
-      if (returnGeometry) {
+      if (hasGeom && returnGeometry) {
         geomExpr = Number(srid) === 4326
           ? `ST_AsGeoJSON(t.${quotedGeom})::jsonb`
           : `ST_AsGeoJSON(ST_Transform(t.${quotedGeom}, 4326))::jsonb`
@@ -280,10 +293,12 @@ class DataRepository {
           return `'${field}', t.${quotedField}`
         })
         propsExpr = `jsonb_build_object(${pairs.join(', ')})`
-      } else {
+      } else if (hasGeom) {
         const geomNameParam = `$${queryParams.length + 1}`
         queryParams.push(geom)
         propsExpr = `to_jsonb(t) - ${geomNameParam}`
+      } else {
+        propsExpr = 'to_jsonb(t)'
       }
 
       const limitParam = `$${queryParams.length + 1}`
@@ -386,7 +401,13 @@ class DataRepository {
       const result = await this.db.oneOrNone(query, queryParams)
       return result ? result.jsonb_build_object : null
     } catch (error) {
-      if (error instanceof ValidationError) throw error
+      if (error instanceof ValidationError || error instanceof DataNotFoundError) throw error
+      if (error && error.code === '42P01') {
+        throw new DataNotFoundError(`Table not found: ${values}`, {
+          table: values,
+          pgCode: error.code
+        })
+      }
       if (error && CLIENT_SQLSTATE_CODES.has(error.code)) {
         throw new ValidationError(`Invalid query: ${error.message}`, {
           table: values,

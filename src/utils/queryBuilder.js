@@ -612,6 +612,9 @@ function buildQueryOptions (reqQuery = {}, { idColumn, geomColumn, tableSrid, ma
   // 3. Spatial geometry filter
   let geometryUnapplied = false
   if (reqQuery.geometry) {
+    if (!geomColumn) {
+      throw new ValidationError('Spatial geometry filter is not supported on non-spatial tables')
+    }
     const parsed = parseSpatialFilter(reqQuery, geomColumn, tableSrid, params.length + 1)
     if (parsed) {
       conditions.push(parsed.sql)

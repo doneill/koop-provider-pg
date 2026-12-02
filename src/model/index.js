@@ -48,24 +48,14 @@ class Model {
 
     try {
       const geomColumnName = await db.data.getGeometryColumnName(schema, table)
-
-      if (!geomColumnName || !geomColumnName.f_geometry_column || !geomColumnName.srid) {
-        log.warn('Table does not have a geometry column', { schema, table })
-        return callback(null, {
-          type: 'FeatureCollection',
-          features: [],
-          metadata: {
-            title: schema,
-            name: schema + '.' + table,
-            description: 'This table does not contain spatial data.',
-            geometryType: null
-          }
-        })
-      }
-
-      const geom = geomColumnName.f_geometry_column
-      const srid = geomColumnName.srid
+      const hasGeometry = Boolean(geomColumnName && geomColumnName.f_geometry_column && geomColumnName.srid)
+      const geom = hasGeometry ? geomColumnName.f_geometry_column : null
+      const srid = hasGeometry ? geomColumnName.srid : null
       const fullTable = schema + '.' + table
+
+      if (!hasGeometry) {
+        log.debug('Serving non-spatial table', { schema, table })
+      }
 
       // Build SQL pushdown options from ArcGIS query parameters
       const queryOpts = buildQueryOptions(reqQuery, {
@@ -142,11 +132,11 @@ class Model {
             orderBySql: queryOpts.orderBySql,
             params: queryOpts.params,
             outFields: isMetadataOnly ? null : queryOpts.outFields,
-            returnGeometry: isMetadataOnly ? true : queryOpts.returnGeometry,
+            returnGeometry: hasGeometry && (isMetadataOnly ? true : queryOpts.returnGeometry),
             abortOnExceedLimit
           }
         ),
-        isMetadataOnly ? db.data.getExtent(schema, table, geom, srid) : Promise.resolve(null)
+        (isMetadataOnly && hasGeometry) ? db.data.getExtent(schema, table, geom, srid) : Promise.resolve(null)
       ])
 
       if (!geojson || typeof geojson !== 'object' || !geojson.type || !geojson.features) {
@@ -179,8 +169,10 @@ class Model {
           description: 'This feature layer generated with Koop PostGIS Provider (koop-provider-pg), for more information visit https://github.com/doneill/koop-provider-pg',
           idField: id,
           maxRecordCount: maxLimit,
-          exceededTransferLimit,
-          geometryType: _.get(geojson, 'features[0].geometry.type')
+          exceededTransferLimit
+        }
+        if (hasGeometry) {
+          geojson.metadata.geometryType = _.get(geojson, 'features[0].geometry.type')
         }
         if (extent) {
           geojson.metadata.extent = extent
